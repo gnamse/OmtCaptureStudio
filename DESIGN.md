@@ -153,8 +153,8 @@ Current caps (do not remove; raise only with a reason):
 | Recording bar — Save Folder | 460 |
 
 Surplus space then falls at the **right edge** of the bar instead of inside or
-between fields (measured maximized: Source row 53% right margin, broadcast row
-29%). The recording bar's remaining gap is intentional — left settings, right
+between fields (measured maximized: Source row 53% right margin, broadcast toggle row 29%
+pre-redesign). The recording bar's remaining gap is intentional — left settings, right
 record actions.
 
 > Controls may also carry their own `MaxWidth`; both are fine, but the column cap
@@ -177,14 +177,38 @@ mode is pre-highlighted; the picker always shows at open (no auto-skip).
 
 **Broadcast mode (`BroadcastModeView`)** — host path is select → start (NET-014, §5.5):
 
-- Top bar: the `OMT` badge + **Broadcast** wordmark + **Change Mode**. The `HOST BROADCAST` badge, the
-  "BROADCAST STUDIO" wordmark, the selecting hint, the live-setting summary and the footer
-  "recording is Capture-only" bar were removed in TASK-BROADCAST-UI — they carried no broadcast action.
-- No viewport and no VU meter. Broadcast is only the compact control strip: the top bar above, then
-  `Target` / `Audio` / `Network` / `Refresh` / Start-Stop. Preview and metering are receive-path
-  concerns — the host/send path is select → start, so a video surface and audio meter would show
-  nothing the operator can act on. Removed in TASK-BROADCAST-NO-SURFACE following TASK-BROADCAST-UI.
-- Recording-to-file is Capture-only: Broadcast has no record controls and no on-screen hint for it.
+Broadcast is a **centered console card**, not a full-viewport toolbar. A `StudioBg` border at
+`Padding="32"` centres one `StudioSurface` card — `2px StudioBorder`, `RadiusLg`, `Padding="28"`,
+`MaxWidth="560"`, centre/centre, disabled with the rest of the main content. The card is a single
+multi-row `Grid` of nine `Auto` rows; every direct child carries `Grid.Row`:
+
+0. Header: `OMT` badge + 18px Bold `Broadcast` heading (no eyebrow) + LIVE/READY chip (LIVE on
+   `IsDesktopCaptureActive`, READY otherwise) + **Change Mode** right.
+1. Hairline divider.
+2. `INPUTS` header + Refresh (`IconRefresh`).
+3. `TARGET` picker.
+4. `AUDIO` picker; the ASIO input-pair ComboBox docks right and is hidden unless
+   `IsAsioInputPairVisible` — hidden costs no width, selectors still lock while live.
+5. `NETWORK` picker.
+6. `GOING OUT`, bound to `LiveSettingSummary`.
+7. Full-width primary Start/Stop, `MinHeight="40"` — the visual focal point.
+8. `ModeChangeBlockedHint`, visible only when `!IsModeChangeAllowed`.
+
+All seven `x:Name` anchors, every `AutomationProperties.Name`/`ToolTip.Tip`, and every binding carry
+over verbatim; no new colours, brushes, or palette changes.
+
+**GUARD — exactly one multi-row Grid.** `BroadcastModeView.axaml` keeps one multi-row Grid (the
+card root), with `Grid.Row` on every direct child. `AppModeShellTests`' anti-vacuity floor expects
+6 across the five walked files; this file contributes exactly one. Adding or removing a second
+multi-row Grid here reddens the gate.
+
+Preview and metering stay receive-path concerns: no `VideoSurface`, no `NO SIGNAL` overlay, no
+`AUDIO LEVELS` meter. The old full-viewport top-glued 8-column toolbar was the defect — ~700px of
+dead `StudioBg` under a toolbar glued to the window top at 1240×800. Redesigned in
+TASK-BROADCAST-REDESIGN, superseding the strip arrangement of TASK-BROADCAST-NO-SURFACE and the
+chrome removed in TASK-BROADCAST-UI.
+
+Recording-to-file is Capture-only: Broadcast has no record controls and no on-screen hint for it.
 
 Preserve every `Grid.Column` assignment when editing mode bars — add to the row, do
 not restructure it. The 950px floor and elastic-column lessons from NET-013 still apply:
@@ -228,10 +252,10 @@ at 0px read as one control (NET-013 P2-02).
 ### 5.5 Broadcast mode is select → start (NET-014, ADR-0011)
 
 Under the mode shell, Broadcast **is** its own view — there is no Capture-mode reveal toggle.
-Inside `BroadcastModeView` the host bar is still a **select → start** sequence (not
+Inside `BroadcastModeView` the console card is still a **select → start** sequence (not
 "toggle = go live"):
 
-| State | Pickers | In-row action |
+| State | Pickers | Primary action |
 |---|---|---|
 | **Selecting** (entered mode, not live) | **enabled** | `Start Broadcasting` |
 | **Live** | **locked** | `Stop Broadcasting` |
@@ -248,12 +272,12 @@ The start still routes through `SetDesktopCaptureActiveAsync` /
 `OmtDesktopCaptureGenerator` — UI state vs send lifecycle stay separated (ADR-0001 /
 ADR-0005 analog).
 
-The in-row action is `MinHeight="30"`, named with the action it will perform
-(`BroadcastActionAutomationName`), tooltipped, and keyboard reachable. It is **always
-enabled** — binding `IsCaptureSelectorEnabled` here would disable *Stop* exactly when it is
-needed. There is no separate selecting-state hint (removed in TASK-BROADCAST-UI); the action
-button itself carries the label and tooltip, and the elastic pickers trim before it can be
-pushed past the 950px floor.
+The primary action is full-width, `MinHeight="40"`, the visual focal point, named with the
+action it will perform (`BroadcastActionAutomationName`), tooltipped, and keyboard reachable. It
+is **always enabled** — binding `IsCaptureSelectorEnabled` here would disable *Stop* exactly when
+it is needed. There is no separate selecting-state hint (removed in TASK-BROADCAST-UI); the button
+itself carries the label and tooltip. The card is `MaxWidth="560"`, so nothing can be pushed past
+the window edge.
 
 ### 5.3 The VU meter is a fixed column
 
@@ -267,6 +291,7 @@ window; its scale is calibrated.
 - **ComboBox** — used for every selection (sources, targets, audio devices, network, container/encoder/quality). Item templates are a single `TextBlock` bound to `DisplayName` with `TextTrimming="CharacterEllipsis"`.
 - **ToggleButton** — only for state that is *live* inside Capture (Test Signal, Advanced recording). Background binds a `StudioPalette` brush; they are never plain buttons. Host Start/Stop Broadcasting is a **Button**, not a toggle (NET-014).
 - **Button** — actions (Connect, Record, Refresh, Browse, Change Mode, Start/Stop Broadcasting). Command-bound, never click-handlers.
+- **Progressive disclosure** — the Broadcast ASIO input-pair picker is hidden unless `IsAsioInputPairVisible`; a hidden control costs no width, and the live-lock plus the Change Mode gate still apply.
 - **Icon set** — drawn `StreamGeometry` in `App.axaml` (`IconRefresh`, `IconFolder`, `IconWarning`), rendered as `Path` at 14–15px with `StrokeThickness="1.8"`, `Stretch="Uniform"`. Add new icons the same way — no image files, no emoji, no font icons.
 
 ---
@@ -275,6 +300,7 @@ window; its scale is calibrated.
 
 - **Status bar** is the primary channel for what just happened and why.
 - **Live regions are mandatory.** `AutomationProperties.LiveSetting="Assertive"` on status / LIVE / record-stats text; `"Polite"` on high-frequency telemetry (bitrate, dropped frames, audio). Screen readers announce nothing without this.
+- **Contrast is computed, not eyeballed.** On `StudioSurface`: `StudioTextSecondary` 6.91:1, `StudioTextMuted` 4.53:1 (thin margin). As text, `StudioAccentPrimary` is 2.82:1 — fill only; white on it is 6.29:1. White on `StudioAccentSuccess` is 2.54:1 — fail, so never use it as text. `StudioTextMuted` on `StudioSurfaceElevated` is 3.81:1 — fail, hence state-chip text is `StudioTextPrimary`. State dots: success 6.98:1, muted 4.53:1, both ≥3:1 for indicators.
 - **Lock what cannot change mid-flight — and not a moment before.** In Broadcast mode, Target / Audio / Network are disabled while a send is **live**; while Selecting they stay **enabled** (NET-014 §5.5). Source is disabled while connected in Capture. Mid-stream edits would silently drop receivers — reuse the existing enabled-flag pattern.
 - **VU meter** uses `StudioVuMeterGradient` (`#10B981` → `#22C55E` → `#84CC16` → `#EAB308` → `#F59E0B` → `#EF4444` → `#DC2626`), calibrated −60 dBFS to 0 dBFS. Do not restyle it freely; it communicates level by colour.
 - **Modals must trap focus.** The recording-close overlay cycles Tab/Shift+Tab between its two buttons so focus cannot reach the controls behind it.

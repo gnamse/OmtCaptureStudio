@@ -15,6 +15,7 @@ public partial class MainWindowViewModel
 
     partial void OnSelectedCaptureTargetChanged(CaptureTarget? value)
     {
+        OnPropertyChanged(nameof(LiveSettingSummary));   // TASK-REDESIGN-LIVE-SUMMARY: GOING OUT derives from the selection, so notify before ANY early return
         if (_isRestoringSettings) return;
         if (value is not { Kind: CaptureTargetKind.Monitor } monitor) return;
         if (_persistedMonitor != null && MonitorIdentity.SameTarget(_persistedMonitor, monitor)) return;
@@ -63,6 +64,7 @@ public partial class MainWindowViewModel
 
     partial void OnSelectedCaptureAudioOptionChanged(HostAudioCaptureOption value)
     {
+        OnPropertyChanged(nameof(LiveSettingSummary));   // TASK-REDESIGN-LIVE-SUMMARY: GOING OUT shows the audio DisplayName too
         OnPropertyChanged(nameof(SelectedCaptureAudioMode));
         _asioSelector.SyncSelection(value);
         if (_desktopCapture is { IsRunning: true } activeBroadcast && value != null)
