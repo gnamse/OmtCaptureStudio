@@ -177,9 +177,11 @@ mode is pre-highlighted; the picker always shows at open (no auto-skip).
 
 **Broadcast mode (`BroadcastModeView`)** — host path is select → start (NET-014, §5.5):
 
-- Top bar: brand + **Change Mode**, then the host-broadcast studio row
-  (`Target:`, `Audio:`, `Network:`, Start/Stop Broadcasting).
-- Below: viewport + VU meter; recording-to-file is Capture-only (on-screen hint).
+- Top bar: the `OMT` badge + **Broadcast** wordmark + **Change Mode**. The `HOST BROADCAST` badge, the
+  "BROADCAST STUDIO" wordmark, the selecting hint, the live-setting summary and the footer
+  "recording is Capture-only" bar were removed in TASK-BROADCAST-UI — they carried no broadcast action.
+- Below: viewport + VU meter. Recording-to-file is Capture-only; Broadcast has no record controls
+  and no on-screen hint for it.
 
 Preserve every `Grid.Column` assignment when editing mode bars — add to the row, do
 not restructure it. The 950px floor and elastic-column lessons from NET-013 still apply:
@@ -246,8 +248,9 @@ ADR-0005 analog).
 The in-row action is `MinHeight="30"`, named with the action it will perform
 (`BroadcastActionAutomationName`), tooltipped, and keyboard reachable. It is **always
 enabled** — binding `IsCaptureSelectorEnabled` here would disable *Stop* exactly when it is
-needed. The selecting-state hint is `Polite` and sits in an elastic `*` column so it trims
-before pushing the action button past the 950px floor.
+needed. There is no separate selecting-state hint (removed in TASK-BROADCAST-UI); the action
+button itself carries the label and tooltip, and the elastic pickers trim before it can be
+pushed past the 950px floor.
 
 ### 5.3 The VU meter is a fixed column
 
