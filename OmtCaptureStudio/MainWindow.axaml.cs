@@ -22,9 +22,11 @@ public partial class MainWindow : Window
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         DataContext = _viewModel;
 
-        // ADR-0011: the viewport and VU meter now live inside the mode views (through VideoSurface),
-        // so the window wires whichever surface is LIVE — and re-wires when the shell mode changes.
-        // The ViewModel raises the same frame/level events as before; only their destination moved.
+        // ADR-0011: only CAPTURE mode hosts a VideoSurface (viewport + VU meter). Broadcast mode shows
+        // its compact control strip alone, so the window wires the capture surface when Capture mode is
+        // live and NOTHING otherwise — the picker and Broadcast mode both yield null, leaving the
+        // frame/level events unhooked. The ViewModel raises the same events as before; only their
+        // destination moved.
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         WireVideoSurface();
 
@@ -76,15 +78,16 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// ADR-0011: points the frame/level events at the surface of whichever mode view is now showing.
+    /// ADR-0011: points the frame/level events at the CAPTURE mode surface while Capture mode is showing.
     /// Idempotent — re-wiring to the same surface is a no-op, so a duplicate notification costs nothing.
-    /// In the picker there is no surface, and the events are simply unhooked.
+    /// Broadcast mode and the picker host no VideoSurface, so they yield null and the events are unhooked.
     /// </summary>
     private void WireVideoSurface()
     {
-        VideoSurface? surface = _viewModel.IsCaptureModeVisible ? CaptureView?.Surface
-                              : _viewModel.IsBroadcastModeVisible ? BroadcastView?.Surface
-                              : null;
+        // TASK-BROADCAST-NO-SURFACE: Broadcast mode hosts no VideoSurface, so that arm is gone.
+        // Capture mode is the ONLY mode that wires a surface; the picker and Broadcast mode both fall
+        // through to null and the events stay unhooked.
+        VideoSurface? surface = _viewModel.IsCaptureModeVisible ? CaptureView?.Surface : null;
 
         if (ReferenceEquals(surface, _wiredSurface))
         {

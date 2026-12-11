@@ -180,8 +180,11 @@ mode is pre-highlighted; the picker always shows at open (no auto-skip).
 - Top bar: the `OMT` badge + **Broadcast** wordmark + **Change Mode**. The `HOST BROADCAST` badge, the
   "BROADCAST STUDIO" wordmark, the selecting hint, the live-setting summary and the footer
   "recording is Capture-only" bar were removed in TASK-BROADCAST-UI — they carried no broadcast action.
-- Below: viewport + VU meter. Recording-to-file is Capture-only; Broadcast has no record controls
-  and no on-screen hint for it.
+- No viewport and no VU meter. Broadcast is only the compact control strip: the top bar above, then
+  `Target` / `Audio` / `Network` / `Refresh` / Start-Stop. Preview and metering are receive-path
+  concerns — the host/send path is select → start, so a video surface and audio meter would show
+  nothing the operator can act on. Removed in TASK-BROADCAST-NO-SURFACE following TASK-BROADCAST-UI.
+- Recording-to-file is Capture-only: Broadcast has no record controls and no on-screen hint for it.
 
 Preserve every `Grid.Column` assignment when editing mode bars — add to the row, do
 not restructure it. The 950px floor and elastic-column lessons from NET-013 still apply:

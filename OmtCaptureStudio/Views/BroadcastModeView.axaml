@@ -22,10 +22,16 @@
            - the footer "recording is Capture-only" bar (pure chrome, nothing to operate)
          The ViewModel surface is UNCHANGED - every removed binding is still live on MainWindowViewModel
          and still covered by AppModeShellTests / ProgressiveDisclosureTests. Behaviour untouched:
-         pickers lock while live, Change Mode disabled while live, Start/Stop via StartStopBroadcastCommand. -->
-    <Grid RowDefinitions="Auto,*" Background="{DynamicResource StudioBg}">
+         pickers lock while live, Change Mode disabled while live, Start/Stop via StartStopBroadcastCommand.
 
-        <Border Grid.Row="0" Background="{DynamicResource StudioSurface}"
+         TASK-BROADCAST-NO-SURFACE: this view hosts NO VideoSurface. The receiver preview (video viewport
+         + "NO SIGNAL / select an OMT source and Connect" overlay) and the AUDIO LEVELS VU meter are
+         receiver surfaces and are meaningless on the sender path, so they are gone here. Broadcast mode
+         is now the compact control strip alone; the freed height is plain StudioBg. Only Capture mode
+         hosts a surface, so MainWindow.WireVideoSurface() wires one in Capture mode and null elsewhere. -->
+    <Grid RowDefinitions="Auto" Background="{DynamicResource StudioBg}">
+
+        <Border Background="{DynamicResource StudioSurface}"
                 BorderBrush="{DynamicResource StudioBorder}" BorderThickness="0,0,0,1" Padding="14,8"
                 IsEnabled="{CompiledBinding IsMainContentEnabled}">
             <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
@@ -162,7 +168,5 @@
                 </Border>
             </Grid>
         </Border>
-
-        <views:VideoSurface x:Name="BroadcastSurface" Grid.Row="1"/>
     </Grid>
 </UserControl>

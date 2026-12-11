@@ -267,11 +267,16 @@ partial class Program
             }
 
             // ANTI-VACUITY FLOOR. A guard that checks nothing passes for the wrong reason - exactly how the
-            // first version shipped broken. Seven multi-row grids exist across these five files; if row
+            // first version shipped broken. SIX multi-row grids now exist across these five files; if row
             // counting regresses or a file drops out of the walk, this fails loudly instead of silently
             // certifying a layout it never examined.
-            Expect(multiRowGridsChecked >= 7,
-                $"The XAML row guard only reached {multiRowGridsChecked} multi-row Grid(s), expected at least 7 " +
+            // The count fell 7 -> 6 in TASK-BROADCAST-NO-SURFACE, and the walk is unchanged (the same five
+            // files are still walked, and BroadcastModeView still contributes its Auto,Auto toolbar grid).
+            // BroadcastModeView's OUTER Grid collapsed from RowDefinitions="Auto,*" to "Auto": the '*' row
+            // existed only to host the VideoSurface that the task removed. No other grid was lost, so this
+            // floor still fails on any real regression and no longer on a stale constant.
+            Expect(multiRowGridsChecked >= 6,
+                $"The XAML row guard only reached {multiRowGridsChecked} multi-row Grid(s), expected at least 6 " +
                 "- it is not exercising the views, so it cannot certify them.");
         }
 

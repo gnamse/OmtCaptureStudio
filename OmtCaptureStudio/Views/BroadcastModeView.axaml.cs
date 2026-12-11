@@ -19,7 +19,4 @@ public partial class BroadcastModeView : UserControl
     {
         AvaloniaXamlLoader.Load(this);
     }
-
-    /// <summary>ADR-0011: the live video surface this mode owns — the window wires frame/level events to it.</summary>
-    public VideoSurface Surface => this.FindControl<VideoSurface>("BroadcastSurface")!;
 }
