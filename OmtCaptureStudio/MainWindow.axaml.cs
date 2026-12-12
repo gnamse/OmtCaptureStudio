@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         // destination moved.
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         WireVideoSurface();
+        ApplyModeWindowSize();
 
         // Platform storage provider dialog hook
         _viewModel.PickFolderAsync = async currentFolder =>
@@ -63,6 +64,20 @@ public partial class MainWindow : Window
 
     private VideoSurface? _wiredSurface;
 
+    // TASK-BROADCAST-WINDOW-CAP: Broadcast mode is capped at the owner's red-box size - a 421x478 content
+    // region plus the 32px shared status bar, i.e. 421x510 of CLIENT area (Avalonia Width/Height are client
+    // sizes, so the ~437x549 outer frame that follows is expected).
+    private const double BroadcastCapWidth = 421;
+    private const double BroadcastCapHeight = 510;
+
+    private bool _broadcastWindowCapActive;
+    private double _preCapWidth;
+    private double _preWindowHeight;
+    private double _preMinWidth;
+    private double _preMinHeight;
+    private double _preMaxWidth = double.PositiveInfinity;
+    private double _preMaxHeight = double.PositiveInfinity;
+
     private void OnMonitoringToggled(bool enabled)
     {
         _viewModel.SetAudioMonitoring(enabled);
@@ -74,6 +89,7 @@ public partial class MainWindow : Window
             or nameof(MainWindowViewModel.IsBroadcastModeVisible))
         {
             WireVideoSurface();
+            ApplyModeWindowSize();
         }
     }
 
@@ -121,6 +137,53 @@ public partial class MainWindow : Window
         _viewModel.MetersResetRequested -= _wiredSurface.Meter.ResetMeters;
         _wiredSurface.Meter.MonitoringToggled -= OnMonitoringToggled;
         _wiredSurface = null;
+    }
+
+    /// <summary>
+    /// ADR-0011: the ONE window is capped while Broadcast mode is showing, and returned to whatever the
+    /// operator had before on the way out (picker or Capture). Idempotent, like <see cref="WireVideoSurface"/>:
+    /// a duplicate PropertyChanged is a no-op, so re-entrant notifications cost nothing.
+    /// <para>The pre-switch metrics are SAVED, not assumed: an operator who maximised or resized the Capture
+    /// window gets that geometry back, and the 950x650 Capture floor is restored with it.</para>
+    /// </summary>
+    private void ApplyModeWindowSize()
+    {
+        bool cap = _viewModel.IsBroadcastModeVisible;
+        if (cap == _broadcastWindowCapActive)
+        {
+            return;
+        }
+
+        if (cap)
+        {
+            _preCapWidth = Width;
+            _preWindowHeight = Height;
+            _preMinWidth = MinWidth;
+            _preMinHeight = MinHeight;
+            _preMaxWidth = MaxWidth;
+            _preMaxHeight = MaxHeight;
+
+            // Order matters: Min must drop below the cap BEFORE Width is assigned, or the 950x650 Capture
+            // floor would clamp the window straight back up.
+            MinWidth = BroadcastCapWidth;
+            MinHeight = BroadcastCapHeight;
+            MaxWidth = BroadcastCapWidth;
+            MaxHeight = BroadcastCapHeight;
+            Width = BroadcastCapWidth;
+            Height = BroadcastCapHeight;
+        }
+        else
+        {
+            // Clear the caps FIRST so the restore is not clamped by the value being replaced.
+            MaxWidth = _preMaxWidth;
+            MaxHeight = _preMaxHeight;
+            MinWidth = _preMinWidth;
+            MinHeight = _preMinHeight;
+            Width = _preCapWidth;
+            Height = _preWindowHeight;
+        }
+
+        _broadcastWindowCapActive = cap;
     }
 
     private void OnRequestClose()

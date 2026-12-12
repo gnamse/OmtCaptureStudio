@@ -64,12 +64,20 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock x:Name="TxtAudioTelemetry" Text="{CompiledBinding AudioTelemetryText}" Foreground="{DynamicResource StudioTextSecondary}" FontSize="11" Margin="12,0" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock Text="·" Foreground="{DynamicResource StudioBorderSubtle}" FontSize="11" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtBitrate" Text="{CompiledBinding BitrateText}" Foreground="{DynamicResource StudioTextSecondary}" FontSize="11" Margin="12,0" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock Text="·" Foreground="{DynamicResource StudioBorderSubtle}" FontSize="11" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtDroppedFrames" Text="{CompiledBinding DroppedFramesText}" Foreground="{DynamicResource StudioTextSecondary}" FontSize="11" Margin="12,0,0,0" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock Text="·" Foreground="{DynamicResource StudioBorderSubtle}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <!-- TASK-BROADCAST-STATUS-CHROME: Audio / Bitrate / Dropped are RECEIVER-session readouts
+                         (OnTelemetryUpdated returns immediately unless _session.IsConnected), so they are dead on
+                         the host/send path - same ruling as DESIGN.md 5.4. Hidden only while Broadcast mode shows,
+                         so the status message regains its width and UpdateBanner cannot clip at the 421px cap.
+                         TxtVersion stays outside this group and always visible. -->
+                    <StackPanel x:Name="ReceiverTelemetryGroup" Orientation="Horizontal" VerticalAlignment="Center"
+                                IsVisible="{CompiledBinding !IsBroadcastModeVisible}">
+                        <TextBlock x:Name="TxtAudioTelemetry" Text="{CompiledBinding AudioTelemetryText}" Foreground="{DynamicResource StudioTextSecondary}" FontSize="11" Margin="12,0" AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock Text="·" Foreground="{DynamicResource StudioBorderSubtle}" FontSize="11" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtBitrate" Text="{CompiledBinding BitrateText}" Foreground="{DynamicResource StudioTextSecondary}" FontSize="11" Margin="12,0" AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock Text="·" Foreground="{DynamicResource StudioBorderSubtle}" FontSize="11" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtDroppedFrames" Text="{CompiledBinding DroppedFramesText}" Foreground="{DynamicResource StudioTextSecondary}" FontSize="11" Margin="12,0,0,0" AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock Text="·" Foreground="{DynamicResource StudioBorderSubtle}" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    </StackPanel>
 
                     <!-- Recording Health (FEAT-07). RECORDING-path drops and A/V drift — distinct from the
                          receiver-side "Dropped" counter above. Readouts are projections of

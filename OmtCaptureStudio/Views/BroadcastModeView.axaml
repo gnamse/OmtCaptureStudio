@@ -20,7 +20,7 @@
 
          This view hosts no video viewport and no audio-level meter: both are receiver surfaces and are
          meaningless on the sender path. Only Capture mode hosts a surface. -->
-    <Border Background="{DynamicResource StudioBg}" Padding="32">
+    <Border Background="{DynamicResource StudioBg}" Padding="14">
 
         <Border Background="{DynamicResource StudioSurface}"
                 BorderBrush="{DynamicResource StudioBorder}"

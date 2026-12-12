@@ -24,7 +24,7 @@ imagery, or display type to functional controls.
 - Windows x64, **Avalonia 11** with `FluentTheme`, `RequestedThemeVariant="Dark"`.
 - **Dark-only by design** (broadcast dim-use scene). Do not introduce a light theme.
 - **Native AOT** (`PublishAot=true`): no reflection-driven styling, no dynamic resource lookups at construction time.
-- Window: `Height="800" Width="1240" MinHeight="650" MinWidth="950"`. **950px is the floor** — every layout must still read correctly there.
+- Window: `Height="800" Width="1240" MinHeight="650" MinWidth="950"`. **950px is the floor for the picker and Capture layouts** — every layout must still read correctly there. Broadcast mode caps the ONE ADR-0011 window while shown: client 421×510 (content 421×478 + the 32px shared status bar), outer frame ~437×549; pre-switch Width/Height/Min/Max are saved and restored on exit, so maximised or resized Capture geometry returns intact.
 
 ---
 
@@ -178,7 +178,7 @@ mode is pre-highlighted; the picker always shows at open (no auto-skip).
 **Broadcast mode (`BroadcastModeView`)** — host path is select → start (NET-014, §5.5):
 
 Broadcast is a **centered console card**, not a full-viewport toolbar. A `StudioBg` border at
-`Padding="32"` centres one `StudioSurface` card — `2px StudioBorder`, `RadiusLg`, `Padding="28"`,
+`Padding="14"` centres one `StudioSurface` card — `2px StudioBorder`, `RadiusLg`, `Padding="28"`,
 `MaxWidth="560"`, centre/centre, disabled with the rest of the main content. The card is a single
 multi-row `Grid` of nine `Auto` rows; every direct child carries `Grid.Row`:
 
@@ -210,8 +210,10 @@ chrome removed in TASK-BROADCAST-UI.
 
 Recording-to-file is Capture-only: Broadcast has no record controls and no on-screen hint for it.
 
+**TASK-BROADCAST-WINDOW-CAP** — while Broadcast is shown the window is a fixed **421×510 client panel**: content region 421×478 (the owner's red box) plus the 32px shared status bar; the outer frame measures ~437×549. The card's outer border padding is `14` (was `32`), so the card is 393×444 and stays centre/centre and fully visible inside 421×478. On exit the pre-switch Width/Height/Min/Max are restored, so the 950×650 Capture floor and any maximised or resized geometry return intact.
+
 Preserve every `Grid.Column` assignment when editing mode bars — add to the row, do
-not restructure it. The 950px floor and elastic-column lessons from NET-013 still apply:
+not restructure it. The 950px floor and elastic-column lessons from NET-013 still apply **to the picker and Capture layouts**;
 any control to the right of a `*` summary/hint column must be `Auto` so it cannot be
 pushed past the window edge.
 
@@ -298,7 +300,7 @@ window; its scale is calibrated.
 
 ## 7. Feedback & state (Operate-mode essentials)
 
-- **Status bar** is the primary channel for what just happened and why.
+- **Status bar** is the primary channel for what just happened and why — never trade the message away for telemetry. In Broadcast mode the receiver telemetry group (`TxtAudioTelemetry` / `TxtBitrate` / `TxtDroppedFrames` + separators) is hidden with `!IsBroadcastModeVisible`: those readouts are `_session.IsConnected`-only and dead on the host/send path, so `TxtStatus` regains its `*` width while `TxtVersion` and the update banner stay visible. STATUS TEXT REMAINS THE PRIMARY CHANNEL.
 - **Live regions are mandatory.** `AutomationProperties.LiveSetting="Assertive"` on status / LIVE / record-stats text; `"Polite"` on high-frequency telemetry (bitrate, dropped frames, audio). Screen readers announce nothing without this.
 - **Contrast is computed, not eyeballed.** On `StudioSurface`: `StudioTextSecondary` 6.91:1, `StudioTextMuted` 4.53:1 (thin margin). As text, `StudioAccentPrimary` is 2.82:1 — fill only; white on it is 6.29:1. White on `StudioAccentSuccess` is 2.54:1 — fail, so never use it as text. `StudioTextMuted` on `StudioSurfaceElevated` is 3.81:1 — fail, hence state-chip text is `StudioTextPrimary`. State dots: success 6.98:1, muted 4.53:1, both ≥3:1 for indicators.
 - **Lock what cannot change mid-flight — and not a moment before.** In Broadcast mode, Target / Audio / Network are disabled while a send is **live**; while Selecting they stay **enabled** (NET-014 §5.5). Source is disabled while connected in Capture. Mid-stream edits would silently drop receivers — reuse the existing enabled-flag pattern.
@@ -322,7 +324,7 @@ Non-negotiable for every interactive control:
 ## 9. Pitfalls (learned the hard way)
 
 - **Never let `AsioHostAudioSource`'s category drive layout.** Pro-audio complexity must not leak into the shell.
-- **Do not structure the header by pixel-polishing at one width.** Verify at both `MinWidth` 950 and maximized.
+- **Do not structure the header by pixel-polishing at one width.** Verify at both `MinWidth` 950 and maximized, and the 421×510 Broadcast cap.
 - **Nothing may probe hardware in a ViewModel constructor.** The headless suite constructs ViewModels; ASIO driver probing is lazy and guarded for exactly this reason.
 - **Static brushes only** in ViewModels (see §2.1).
 
@@ -334,7 +336,7 @@ Non-negotiable for every interactive control:
 - [ ] Every new interactive control has `AutomationProperties.Name` **and** a tooltip
 - [ ] New status text has a deliberate `LiveSetting`
 - [ ] Every new elastic control has a `MaxWidth`
-- [ ] Verified at `MinWidth="950"` **and** maximized, not just the default 1240px
+- [ ] Verified at `MinWidth="950"` **and** maximized, not just the default 1240px (Broadcast: verify the capped 421×510 client panel separately)
 - [ ] `MinHeight="30"` on any new toolbar control
 - [ ] Headless test suite still passes (ViewModel constructs with no Avalonia `Application`)
 - [ ] Progressive disclosure: anything hidden behind a disclosure is **visibility only** — the
