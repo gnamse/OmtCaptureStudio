@@ -154,7 +154,15 @@ partial class Program
             session.RecordingStarted += path =>
                 Console.WriteLine($"[{Now()}] EVENT RecordingStarted segment={session.RecordingSegmentIndex}: {Path.GetFileName(path)}");
             session.RecordingStopped += summary =>
+            {
                 Console.WriteLine($"[{Now()}] EVENT RecordingStopped segment={summary.SegmentIndex} media={summary.MediaDuration.TotalSeconds:F3}s wall={summary.WallClockDuration.TotalSeconds:F3}s size={summary.FileSizeBytes:N0}");
+                // ADR-0014: summary.Path is the FINAL path - RecordingArm.PublishFinalName() runs BEFORE the
+                // stop summary is constructed, so this is the post-rename name (and the sidecar has been
+                // written beside it). session.CurrentRecordingPath still holds the _pending_ name for
+                // segment 1 while the take is open, which is why it must not be trusted here.
+                if (summary.SegmentIndex == 1) seg1Path = summary.Path;
+                else if (summary.SegmentIndex == 2) seg2Path = summary.Path;
+            };
             session.InputLost += () =>
             {
                 inputLost = true;
@@ -188,7 +196,6 @@ partial class Program
             {
                 throw new Exception("Run 1: StartRecording failed.");
             }
-            seg1Path = session.CurrentRecordingPath ?? string.Empty;
             if (session.RecordingSegmentIndex != 1)
             {
                 throw new Exception($"Run 1: expected to open segment 1, got {session.RecordingSegmentIndex}.");
@@ -355,7 +362,9 @@ partial class Program
             if (session2.IsInputHealthWatched) throw new Exception("[Run 2] the watchdog must be disarmed once the take has stopped.");
             Console.WriteLine($"[{Now()}] [Run 2] Grace expired cleanly; VM.State={vm2.BroadcastState} banner={vm2.IsInputLossBannerVisible}");
 
-            string[] run2Files = Directory.GetFiles(run2Dir);
+            // ADR-0014 writes a "*.mp4.json" sidecar beside every finalized take, so filter to the media
+            // file itself rather than counting the sidecar as a second segment.
+            string[] run2Files = Directory.GetFiles(run2Dir, "*.mp4");
             if (run2Files.Length != 1)
             {
                 throw new Exception($"[Run 2] expected exactly one finalized segment, found {run2Files.Length}: {string.Join(", ", run2Files.Select(Path.GetFileName))}");
