@@ -187,8 +187,8 @@ multi-row `Grid` of nine `Auto` rows; every direct child carries `Grid.Row`:
 1. Hairline divider.
 2. `INPUTS` header + Refresh (`IconRefresh`).
 3. `TARGET` picker.
-4. `AUDIO` picker; the ASIO input-pair ComboBox docks right and is hidden unless
-   `IsAsioInputPairVisible` — hidden costs no width, selectors still lock while live.
+4. `AUDIO` picker; the stereo input-pair ComboBox docks right and is hidden unless
+   `IsAsioInputPairVisible` — hidden costs no width, selectors still lock while live (§5.6).
 5. `NETWORK` picker.
 6. `GOING OUT`, bound to `LiveSettingSummary`.
 7. Full-width primary Start/Stop, `MinHeight="40"` — the visual focal point.
@@ -281,6 +281,39 @@ it is needed. There is no separate selecting-state hint (removed in TASK-BROADCA
 itself carries the label and tooltip. The card is `MaxWidth="560"`, so nothing can be pushed past
 the window edge.
 
+### 5.6 Stereo input-pair selection (TASK-AUDIO-STEREO-PAIR)
+
+Some audio devices expose more than two input channels. After the operator picks a device, the AUDIO
+row offers a **second, capped ComboBox** (`MinWidth="84"`, `MaxWidth="130"`, docked right) that
+chooses which stereo pair goes out: `In 1/2`, `In 3/4`, … with a trailing odd channel duplicated
+to L+R. It is the **same picker for both device kinds** — there is one `AsioInputPairSelector`,
+one `BuildPairs` derivation and one `AsioPairProjection` (five observables, no tri-state flag).
+The historical `Asio*` names were kept deliberately: renaming plumbing the operator never sees
+would churn the headless suite for zero behavioural gain.
+
+| Device kind | Visibility | Probe | Pair stored on |
+|---|---|---|---|
+| ASIO driver | immediately on selection (as before) | `AsioInputChannelProbe` | `AsioFirstInputChannelIndex` |
+| WASAPI endpoint | **hidden** until the probe resolves, then only when `BuildPairs` yields >1 pair | `WasapiInputChannelProbe` (metadata only) | `WasapiFirstInputChannelIndex` |
+
+Cache keys are `asio:{clsid}` / `wasapi:{deviceId}`; the five `Guid` wrappers delegate to their
+string-key counterparts so `AsioAudioTests.cs` stays untouched. `SuppressUserChoice()` keeps its
+ref-counted scope semantics — the mutate-and-reselect dance (replace the entry inside
+`CaptureAudioOptions`, then re-select so `SetAudioSource` hot-swaps a live send) is indistinguishable
+from an operator pick. WASAPI must **not** gain a pair suffix in its dropdown `DisplayName`
+(the endpoint name already says it; suffixes would accumulate); instead `GOING OUT` appends the
+active pair when it is not the device's first.
+
+For WASAPI, a non-zero pair index forces native-mix-format initialization: `AUTOCONVERTPCM` asks
+Windows for 2-channel 48 kHz float and **downmixes away channels 3+**. `ReadFrameStereo` then reads
+`pSamples[first]` / `[first+1]` across all four sample-format branches before resampling.
+
+**Verification limit.** On the development host all 29 WASAPI endpoints report 2 channels, so only
+the *hidden* WASAPI branch is demonstrable there ("audio device exposes 2 input channel(s):
+1 pair(s) available"). The ASIO path is fully exercisable (VASIO-64A → 32 pairs, VASIO-128 → 64).
+A >2-channel WASAPI device must be checked on first sight: if it refuses native-format init in
+shared mode, the operator gets silence rather than a downmix — that fallback was deliberately skipped.
+
 ### 5.3 The VU meter is a fixed column
 
 `Grid.Column="1" Width="130"` beside the viewport. It must not stretch with the
@@ -293,7 +326,7 @@ window; its scale is calibrated.
 - **ComboBox** — used for every selection (sources, targets, audio devices, network, container/encoder/quality). Item templates are a single `TextBlock` bound to `DisplayName` with `TextTrimming="CharacterEllipsis"`.
 - **ToggleButton** — only for state that is *live* inside Capture (Test Signal, Advanced recording). Background binds a `StudioPalette` brush; they are never plain buttons. Host Start/Stop Broadcasting is a **Button**, not a toggle (NET-014).
 - **Button** — actions (Connect, Record, Refresh, Browse, Change Mode, Start/Stop Broadcasting). Command-bound, never click-handlers.
-- **Progressive disclosure** — the Broadcast ASIO input-pair picker is hidden unless `IsAsioInputPairVisible`; a hidden control costs no width, and the live-lock plus the Change Mode gate still apply.
+- **Progressive disclosure** — the Broadcast stereo input-pair picker is hidden unless `IsAsioInputPairVisible`; a hidden control costs no width, and the live-lock plus the Change Mode gate still apply. It appears for ASIO drivers immediately on selection, and for a specific WASAPI endpoint only after a lazy probe proves that endpoint exposes more than one pair (§5.6).
 - **Icon set** — drawn `StreamGeometry` in `App.axaml` (`IconRefresh`, `IconFolder`, `IconWarning`), rendered as `Path` at 14–15px with `StrokeThickness="1.8"`, `Stretch="Uniform"`. Add new icons the same way — no image files, no emoji, no font icons.
 
 ---
@@ -325,7 +358,9 @@ Non-negotiable for every interactive control:
 
 - **Never let `AsioHostAudioSource`'s category drive layout.** Pro-audio complexity must not leak into the shell.
 - **Do not structure the header by pixel-polishing at one width.** Verify at both `MinWidth` 950 and maximized, and the 421×510 Broadcast cap.
-- **Nothing may probe hardware in a ViewModel constructor.** The headless suite constructs ViewModels; ASIO driver probing is lazy and guarded for exactly this reason.
+- **Nothing may probe hardware in a ViewModel constructor.** The headless suite constructs ViewModels; ASIO driver probing is lazy and guarded for exactly this reason. The WASAPI channel probe is metadata-only (no `Initialize`/`Start`) and runs on the selector's `Task.Run` thread.
+- **A probe on a thread-pool thread is MTA.** `CoInitializeEx(APARTMENTTHREADED)` there fails `RPC_E_CHANGED_MODE` (0x80010106); treat that as "COM already initialized, proceed" and do **not** call `CoUninitialize` (no reference count was taken). `S_OK`/`S_FALSE` do take a count.
+- **The WASAPI channel probe must not widen the big COM capture file's private surface.** It deliberately duplicates the few proven vtable slots; the mix format is freed with `CoTaskMemFree`, not `Release`.
 - **Static brushes only** in ViewModels (see §2.1).
 
 ---
