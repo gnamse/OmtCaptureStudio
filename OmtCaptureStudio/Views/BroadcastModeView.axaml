@@ -114,7 +114,7 @@
                                   SelectedItem="{CompiledBinding SelectedAsioInputPair, Mode=TwoWay}"
                                   IsDropDownOpen="{CompiledBinding IsAsioInputPairDropDownOpen, Mode=TwoWay}"
                                   ToolTip.Tip="{CompiledBinding AsioInputPairHint}"
-                                  AutomationProperties.Name="ASIO input channel pair">
+                                  AutomationProperties.Name="Audio input channel pair">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:AsioInputPairOption">
                                     <TextBlock Text="{CompiledBinding DisplayName}" TextTrimming="CharacterEllipsis"/>

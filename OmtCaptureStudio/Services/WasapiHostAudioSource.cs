@@ -51,20 +51,20 @@ public sealed class WasapiHostAudioSource : IHostAudioSource
     /// <summary>WASAPI does not report input latency in frames.</summary>
     public int InputLatencyFrames => 0;
 
-    public WasapiHostAudioSource(HostAudioCaptureMode mode, string? deviceId = null)
+    public WasapiHostAudioSource(HostAudioCaptureMode mode, string? deviceId = null, int firstInputChannelIndex = 0)
     {
         _mode = mode;
 
         if (mode == HostAudioCaptureMode.SystemAudio || mode == HostAudioCaptureMode.SystemAndMicrophone)
         {
             string? sysDeviceId = mode == HostAudioCaptureMode.SystemAudio ? deviceId : null;
-            _systemCapture = new WasapiEndpointCapture(isLoopback: true, deviceId: sysDeviceId);
+            _systemCapture = new WasapiEndpointCapture(isLoopback: true, deviceId: sysDeviceId, firstInputChannelIndex: firstInputChannelIndex);
             _systemCapture.Start();
         }
 
         if (mode == HostAudioCaptureMode.Microphone || mode == HostAudioCaptureMode.SystemAndMicrophone)
         {
-            _micCapture = new WasapiEndpointCapture(isLoopback: false, deviceId: deviceId);
+            _micCapture = new WasapiEndpointCapture(isLoopback: false, deviceId: deviceId, firstInputChannelIndex: firstInputChannelIndex);
             _micCapture.Start();
         }
 
@@ -171,6 +171,9 @@ internal sealed unsafe class WasapiEndpointCapture : IDisposable
     private readonly bool _isLoopback;
     private readonly string? _deviceId;
 
+    /// <summary>TASK-AUDIO-STEREO-PAIR: zero-based first channel of the stereo pair to broadcast (0 = first pair).</summary>
+    private readonly int _firstInputChannelIndex;
+
     // One shared ring implementation, rate-agnostic (ADR-0003).
     private readonly StereoCaptureRing _ring = new();
 
@@ -195,10 +198,11 @@ internal sealed unsafe class WasapiEndpointCapture : IDisposable
     /// <summary>Device mix rate this endpoint negotiated (published for the interface, ADR-0003).</summary>
     public int DeviceSampleRate => Volatile.Read(ref _deviceSampleRate);
 
-    public WasapiEndpointCapture(bool isLoopback, string? deviceId = null)
+    public WasapiEndpointCapture(bool isLoopback, string? deviceId = null, int firstInputChannelIndex = 0)
     {
         _isLoopback = isLoopback;
         _deviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
+        _firstInputChannelIndex = firstInputChannelIndex < 0 ? 0 : firstInputChannelIndex;
     }
 
     public void Start()
@@ -334,7 +338,13 @@ internal sealed unsafe class WasapiEndpointCapture : IDisposable
             uint autoConvertFlags = baseStreamFlags | AudclntStreamFlagsAutoConvertPcm | AudclntStreamFlagsSrcDefaultQuality;
             const long BufferDuration100Ns = 1_000_000; // 100 ms shared buffer
 
-            int initHr = AudioClientInitialize(pAudioClient, AudclntShareModeShared, autoConvertFlags, BufferDuration100Ns, 0, &desiredFormat, IntPtr.Zero);
+            // TASK-AUDIO-STEREO-PAIR: a non-zero pair index needs the device's NATIVE channel layout.
+            // AUTOCONVERTPCM asks Windows for 2-channel 48 kHz float, and that request DOWNMIXES - channels
+            // 3+ are discarded, so the pair the operator picked would no longer exist to read. Force the
+            // native-mix-format path (below) in that case. index 0 keeps the existing behaviour EXACTLY.
+            int initHr = _firstInputChannelIndex > 0
+                ? -1
+                : AudioClientInitialize(pAudioClient, AudclntShareModeShared, autoConvertFlags, BufferDuration100Ns, 0, &desiredFormat, IntPtr.Zero);
 
             int deviceSampleRate = HostAudioFormat.TargetSampleRate;
             int deviceChannels = HostAudioFormat.TargetChannels;
@@ -461,7 +471,7 @@ internal sealed unsafe class WasapiEndpointCapture : IDisposable
         {
             for (int frame = 0; frame < numFrames; frame++)
             {
-                ReadFrameStereo(pData, frame, isSilent, deviceChannels, deviceBitsPerSample, deviceIsFloat, out float l, out float r);
+                ReadFrameStereo(pData, frame, isSilent, deviceChannels, deviceBitsPerSample, deviceIsFloat, _firstInputChannelIndex, out float l, out float r);
                 _ring.WriteSampleLocked(l, r);
             }
         }
@@ -475,6 +485,7 @@ internal sealed unsafe class WasapiEndpointCapture : IDisposable
         int channels,
         int bitsPerSample,
         bool isFloat,
+        int firstChannel,
         out float left,
         out float right)
     {
@@ -488,24 +499,24 @@ internal sealed unsafe class WasapiEndpointCapture : IDisposable
         if (isFloat && bitsPerSample == 32)
         {
             float* pSamples = (float*)pData + (frameIndex * channels);
-            left = Math.Clamp(pSamples[0], -1.0f, 1.0f);
-            right = channels >= 2 ? Math.Clamp(pSamples[1], -1.0f, 1.0f) : left;
+            left = firstChannel >= channels ? 0.0f : Math.Clamp(pSamples[firstChannel], -1.0f, 1.0f);
+            right = firstChannel + 1 >= channels ? left : Math.Clamp(pSamples[firstChannel + 1], -1.0f, 1.0f);
             return;
         }
 
         if (!isFloat && bitsPerSample == 16)
         {
             short* pSamples = (short*)pData + (frameIndex * channels);
-            left = pSamples[0] / 32768.0f;
-            right = channels >= 2 ? pSamples[1] / 32768.0f : left;
+            left = firstChannel >= channels ? 0.0f : pSamples[firstChannel] / 32768.0f;
+            right = firstChannel + 1 >= channels ? left : pSamples[firstChannel + 1] / 32768.0f;
             return;
         }
 
         if (!isFloat && bitsPerSample == 32)
         {
             int* pSamples = (int*)pData + (frameIndex * channels);
-            left = (float)(pSamples[0] / 2147483648.0);
-            right = channels >= 2 ? (float)(pSamples[1] / 2147483648.0) : left;
+            left = firstChannel >= channels ? 0.0f : (float)(pSamples[firstChannel] / 2147483648.0);
+            right = firstChannel + 1 >= channels ? left : (float)(pSamples[firstChannel + 1] / 2147483648.0);
             return;
         }
 
@@ -513,17 +524,23 @@ internal sealed unsafe class WasapiEndpointCapture : IDisposable
         {
             int bytesPerSample = 3;
             byte* pFrame = pData + (frameIndex * channels * bytesPerSample);
-            int s0 = (pFrame[0] << 8) | (pFrame[1] << 16) | (pFrame[2] << 24);
-            left = (float)(s0 / 2147483648.0);
-            if (channels >= 2)
+            if (firstChannel >= channels)
             {
-                int s1 = (pFrame[3] << 8) | (pFrame[4] << 16) | (pFrame[5] << 24);
-                right = (float)(s1 / 2147483648.0);
+                left = 0.0f;
+                right = 0.0f;
+                return;
             }
-            else
+            byte* pLeft = pFrame + (firstChannel * bytesPerSample);
+            int s0 = (pLeft[0] << 8) | (pLeft[1] << 16) | (pLeft[2] << 24);
+            left = (float)(s0 / 2147483648.0);
+            if (firstChannel + 1 >= channels)
             {
                 right = left;
+                return;
             }
+            byte* pRight = pFrame + ((firstChannel + 1) * bytesPerSample);
+            int s1 = (pRight[0] << 8) | (pRight[1] << 16) | (pRight[2] << 24);
+            right = (float)(s1 / 2147483648.0);
             return;
         }
 

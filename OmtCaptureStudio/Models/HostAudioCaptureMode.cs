@@ -51,15 +51,31 @@ public enum HostAudioCaptureMode
 /// stereo <em>pair</em>: this channel becomes Left and the next one Right. 0 (the default) is input
 /// pair 1/2, 2 is 3/4, and so on.
 /// </param>
+/// <param name="WasapiFirstInputChannelIndex">
+/// Zero-based index of the first channel of a specific WASAPI <em>endpoint</em> to broadcast, for devices
+/// exposing more than two channels (TASK-AUDIO-STEREO-PAIR). Same pairing rule as ASIO: this channel is
+/// Left, the next is Right. 0 (the default) is the device's first pair. Ignored for presets, for
+/// <see cref="HostAudioCaptureMode.SystemAndMicrophone"/>, for <see cref="HostAudioCaptureMode.Mute"/>
+/// and for ASIO. Appended LAST so every existing positional construction stays valid.
+/// </param>
 public sealed record HostAudioCaptureOption(
     HostAudioCaptureMode Mode,
     string DisplayName,
     string? DeviceId = null,
     Guid? AsioDriverClsid = null,
-    int AsioFirstInputChannelIndex = 0)
+    int AsioFirstInputChannelIndex = 0,
+    int WasapiFirstInputChannelIndex = 0)
 {
     /// <summary>True when this option fully identifies an ASIO driver (as opposed to a WASAPI endpoint or preset).</summary>
     public bool IsAsio => Mode == HostAudioCaptureMode.Asio && AsioDriverClsid.HasValue;
+
+    /// <summary>
+    /// Zero-based index of the first INPUT CHANNEL this option broadcasts, whichever backend supplies it:
+    /// <see cref="AsioFirstInputChannelIndex"/> for an ASIO driver, <see cref="WasapiFirstInputChannelIndex"/>
+    /// for a specific WASAPI endpoint, and 0 for every preset (which is always the device's first pair).
+    /// Callers that only care "which pair" read this instead of branching on <see cref="IsAsio"/>.
+    /// </summary>
+    public int FirstInputChannelIndex => IsAsio ? AsioFirstInputChannelIndex : WasapiFirstInputChannelIndex;
 
     /// <summary>
     /// Builds a dropdown entry for one registered ASIO driver and input channel pair.

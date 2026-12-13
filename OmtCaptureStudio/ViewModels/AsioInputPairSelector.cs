@@ -49,6 +49,14 @@ public sealed record AsioPairProjection(
 /// <para>Everything it touches the outside world through is injected — the driver probe, the UI
 /// thread hop and a driver re-enumeration fallback — so it is headless-constructible with no ASIO
 /// driver, no Avalonia application and no real threads.</para>
+///
+/// <para><b>Name note (TASK-AUDIO-STEREO-PAIR).</b> Despite the historical "Asio" prefix, this selector
+/// now drives the stereo-pair picker for BOTH ASIO drivers and specific WASAPI endpoints: a multi-channel
+/// WASAPI device offers the operator exactly the same "which pair do I broadcast" choice that an ASIO
+/// driver does. It reuses <see cref="BuildPairs"/> rather than growing a second pairing derivation, so
+/// there is still ONE definition of what a "pair" is. The public names were deliberately LEFT ALONE —
+/// renaming them would churn the 57-step headless suite for zero behavioural gain, and these types are
+/// internal plumbing rather than vocabulary the operator sees.</para>
 /// </summary>
 public sealed class AsioInputPairSelector
 {
@@ -70,6 +78,39 @@ public sealed class AsioInputPairSelector
 
     /// <summary>Depth, not a bool: nested scopes must not un-suppress each other.</summary>
     private int _suppressDepth;
+
+    /// <summary>
+    /// TASK-AUDIO-STEREO-PAIR: cache key for an ASIO driver. String keys are what let this selector serve
+    /// WASAPI endpoints as well, without a second selector, a second cache or a second pair derivation.
+    /// </summary>
+    private static string KeyFor(Guid clsid) => $"asio:{clsid:B}";
+
+    /// <summary>
+    /// Stable cache key for a picker option, or <c>null</c> when the option has no channel-pair choice:
+    /// presets (no <see cref="HostAudioCaptureOption.DeviceId"/>),
+    /// <see cref="HostAudioCaptureMode.SystemAndMicrophone"/>, <see cref="HostAudioCaptureMode.Mute"/>,
+    /// and an ASIO option whose driver CLSID never resolved.
+    /// </summary>
+    private static string? KeyFor(HostAudioCaptureOption? option)
+    {
+        if (option is null)
+        {
+            return null;
+        }
+
+        if (option.IsAsio)
+        {
+            return KeyFor(option.AsioDriverClsid!.Value);
+        }
+
+        if (option.DeviceId is { Length: > 0 } deviceId
+            && option.Mode is HostAudioCaptureMode.SystemAudio or HostAudioCaptureMode.Microphone)
+        {
+            return $"wasapi:{deviceId}";
+        }
+
+        return null;
+    }
 
     private IReadOnlyList<AsioInputPairOption> _options = Array.Empty<AsioInputPairOption>();
     private AsioInputPairOption? _selected;

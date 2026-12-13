@@ -124,7 +124,7 @@ public static class HostAudioSourceFactory
             return new AsioHostAudioSource(new AsioCaptureOption(driver, option.AsioFirstInputChannelIndex));
         }
 
-        return new WasapiHostAudioSource(option.Mode, option.DeviceId);
+        return new WasapiHostAudioSource(option.Mode, option.DeviceId, option.WasapiFirstInputChannelIndex);
     }
 
     /// <summary>
