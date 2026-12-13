@@ -957,6 +957,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                     AppLogger.LogInfo($"[ASIO] could not re-enumerate drivers for probing: {ex.Message}");
                     return Array.Empty<AsioDriverInfo>();
                 }
+            },
+            option =>
+            {
+                // TASK-AUDIO-STEREO-PAIR: the WASAPI endpoint probe. Metadata only - it reads the
+                // device's native mix format channel count and never opens a stream.
+                IReadOnlyList<AsioInputChannel> channels = WasapiInputChannelProbe.Probe(option.DeviceId, option.Mode, out string? reason);
+                return new AsioPairProbeResult(channels, reason);
             });
 
         _asioSelector.ProjectionChanged += ApplyAsioProjection;

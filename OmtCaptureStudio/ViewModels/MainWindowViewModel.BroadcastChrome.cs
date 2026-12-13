@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using OmtCaptureStudio.Models;
 using OmtCaptureStudio.Services;
 
 namespace OmtCaptureStudio.ViewModels;
@@ -71,6 +72,17 @@ public partial class MainWindowViewModel
             string audio = string.IsNullOrWhiteSpace(SelectedCaptureAudioOption?.DisplayName)
                 ? "No audio"
                 : SelectedCaptureAudioOption!.DisplayName;
+
+            // TASK-AUDIO-STEREO-PAIR: confirm WHICH stereo pair is going out whenever it is not the
+            // device's first. Headless-safe: the selector may not be constructed, and presets have no key.
+            HostAudioCaptureOption? selectedAudio = SelectedCaptureAudioOption;
+            if (selectedAudio is not null
+                && selectedAudio.FirstInputChannelIndex > 0
+                && AsioInputPairSelector.KeyFor(selectedAudio) is string pairKey
+                && _asioSelector is { } selector)
+            {
+                audio = $"{audio} · {selector.PairText(pairKey, selectedAudio.FirstInputChannelIndex)}";
+            }
 
             return $"{target} · {audio}";
         }

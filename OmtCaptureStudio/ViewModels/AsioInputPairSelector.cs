@@ -96,7 +96,7 @@ public sealed class AsioInputPairSelector
     /// <see cref="HostAudioCaptureMode.SystemAndMicrophone"/>, <see cref="HostAudioCaptureMode.Mute"/>,
     /// and an ASIO option whose driver CLSID never resolved.
     /// </summary>
-    private static string? KeyFor(HostAudioCaptureOption? option)
+    public static string? KeyFor(HostAudioCaptureOption? option)
     {
         if (option is null)
         {

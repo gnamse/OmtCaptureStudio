@@ -236,23 +236,31 @@ public partial class MainWindowViewModel
         if (value == null || _asioSelector.IsSuppressingUserChoice) return;
 
         HostAudioCaptureOption? current = SelectedCaptureAudioOption;
-        if (current == null || !current.IsAsio || current.AsioDriverClsid is not Guid clsid) return;
-        if (current.AsioFirstInputChannelIndex == value.FirstChannelIndex) return;
+        if (current == null) return;
 
-        HostAudioCaptureOption updated = current with
-        {
-            AsioFirstInputChannelIndex = value.FirstChannelIndex,
-            DisplayName = $"ASIO · {_asioSelector.DriverDisplayName(clsid)} ({value.DisplayName})"
-        };
+        // TASK-AUDIO-STEREO-PAIR: ONE key derivation, shared with the selector (never a second builder).
+        string? key = AsioInputPairSelector.KeyFor(current);
+        if (key == null) return;
+        if (current.FirstInputChannelIndex == value.FirstChannelIndex) return;
 
-        _asioSelector.RememberChoice(clsid, value.FirstChannelIndex);
+        // ASIO keeps its pair suffix in the dropdown label. WASAPI must NOT: its label already names the
+        // endpoint, and appending a pair on every change would accumulate suffixes.
+        HostAudioCaptureOption updated = current.IsAsio
+            ? current with
+            {
+                AsioFirstInputChannelIndex = value.FirstChannelIndex,
+                DisplayName = $"ASIO · {_asioSelector.DriverDisplayName(key)} ({value.DisplayName})"
+            }
+            : current with { WasapiFirstInputChannelIndex = value.FirstChannelIndex };
+
+        _asioSelector.RememberChoice(key, value.FirstChannelIndex);
 
         try
         {
             // Keep the dropdown entry in sync, then deliberately re-select so a running broadcast
             // switches to the new pair immediately.
             var list = new List<HostAudioCaptureOption>(CaptureAudioOptions ?? Array.Empty<HostAudioCaptureOption>());
-            int index = list.FindIndex(o => o.Mode == HostAudioCaptureMode.Asio && o.AsioDriverClsid == clsid);
+            int index = list.FindIndex(o => AsioInputPairSelector.KeyFor(o) == key);
             if (index >= 0) list[index] = updated; else list.Add(updated);
             CaptureAudioOptions = list;
 
@@ -263,12 +271,15 @@ public partial class MainWindowViewModel
         }
         catch (Exception ex)
         {
-            AppLogger.LogError($"Could not apply ASIO input pair {value.DisplayName}: {ex.Message}", ex);
+            AppLogger.LogError($"Could not apply input pair {value.DisplayName}: {ex.Message}", ex);
             return;
         }
 
         SelectedCaptureAudioOption = updated;
-        AppLogger.LogInfo($"ASIO input pair set to {value.DisplayName} for '{updated.DisplayName}'.");
+
+        // The GOING OUT readout names the active pair, so it must refresh when the pair changes.
+        OnPropertyChanged(nameof(LiveSettingSummary));
+        AppLogger.LogInfo($"Input pair set to {value.DisplayName} for '{updated.DisplayName}'.");
     }
 
     /// <summary>
