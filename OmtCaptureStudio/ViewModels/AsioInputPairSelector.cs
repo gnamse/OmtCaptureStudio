@@ -65,16 +65,21 @@ public sealed class AsioInputPairSelector
     private readonly Func<HostAudioCaptureOption?> _currentOption;
     private readonly Func<IReadOnlyList<AsioDriverInfo>> _enumerateDrivers;
 
+    /// <summary>TASK-AUDIO-STEREO-PAIR: probes a WASAPI endpoint's channels; null when the host has not supplied one.</summary>
+    private readonly Func<HostAudioCaptureOption, AsioPairProbeResult>? _wasapiProbe;
+
+    private const string AsioKeyPrefix = "asio:";
+
     /// <summary>Drivers seen while the audio dropdown was built, so a later probe can resolve one.</summary>
     private readonly Dictionary<Guid, AsioDriverInfo> _driversByClsid = new();
 
     /// <summary>One probe result per driver; re-opening the picker never re-opens the driver.</summary>
-    private readonly Dictionary<Guid, AsioPairProbeResult> _pairCache = new();
+    private readonly Dictionary<string, AsioPairProbeResult> _pairCache = new();
 
     /// <summary>Remembered per driver (not per dropdown rebuild), so a chosen 3/4 survives a rebuild.</summary>
-    private readonly Dictionary<Guid, int> _chosenPairIndex = new();
+    private readonly Dictionary<string, int> _chosenPairIndex = new();
 
-    private readonly HashSet<Guid> _probeInFlight = new();
+    private readonly HashSet<string> _probeInFlight = new();
 
     /// <summary>Depth, not a bool: nested scopes must not un-suppress each other.</summary>
     private int _suppressDepth;
@@ -128,12 +133,14 @@ public sealed class AsioInputPairSelector
         Func<AsioDriverInfo, AsioPairProbeResult> probe,
         Action<Action> postToUi,
         Func<HostAudioCaptureOption?> currentOption,
-        Func<IReadOnlyList<AsioDriverInfo>>? enumerateDrivers = null)
+        Func<IReadOnlyList<AsioDriverInfo>>? enumerateDrivers = null,
+        Func<HostAudioCaptureOption, AsioPairProbeResult>? wasapiProbe = null)
     {
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
         _postToUi = postToUi ?? throw new ArgumentNullException(nameof(postToUi));
         _currentOption = currentOption ?? throw new ArgumentNullException(nameof(currentOption));
         _enumerateDrivers = enumerateDrivers ?? (static () => Array.Empty<AsioDriverInfo>());
+        _wasapiProbe = wasapiProbe;
     }
 
     /// <summary>True while a programmatic selection is in progress, so the host must not react to it.</summary>
@@ -154,23 +161,46 @@ public sealed class AsioInputPairSelector
     }
 
     /// <summary>The remembered pair for a driver (0 when none was ever chosen).</summary>
-    public int ChosenPairIndex(Guid clsid) =>
-        _chosenPairIndex.TryGetValue(clsid, out int saved) ? saved : 0;
+    public int ChosenPairIndex(Guid clsid) => ChosenPairIndex(KeyFor(clsid));
+
+    /// <summary>String-keyed form (works for ASIO and WASAPI keys).</summary>
+    public int ChosenPairIndex(string key) =>
+        _chosenPairIndex.TryGetValue(key, out int saved) ? saved : 0;
 
     /// <summary>Remembers an operator's pair choice for a driver, surviving dropdown rebuilds.</summary>
-    public void RememberChoice(Guid clsid, int firstChannelIndex) => _chosenPairIndex[clsid] = firstChannelIndex;
+    public void RememberChoice(Guid clsid, int firstChannelIndex) => RememberChoice(KeyFor(clsid), firstChannelIndex);
+
+    /// <summary>String-keyed form (works for ASIO and WASAPI keys).</summary>
+    public void RememberChoice(string key, int firstChannelIndex) => _chosenPairIndex[key] = firstChannelIndex;
 
     /// <summary>Display name for a driver, falling back to a generic label when it is unknown.</summary>
-    public string DriverDisplayName(Guid clsid) =>
-        _driversByClsid.TryGetValue(clsid, out AsioDriverInfo? driver) ? driver.DisplayName : "ASIO driver";
+    public string DriverDisplayName(Guid clsid) => DriverDisplayName(KeyFor(clsid));
+
+    /// <summary>
+    /// String-keyed form. A WASAPI key returns a neutral label so hint text never claims "ASIO driver"
+    /// for a plain audio endpoint.
+    /// </summary>
+    public string DriverDisplayName(string key)
+    {
+        if (key.StartsWith(AsioKeyPrefix, StringComparison.Ordinal)
+            && Guid.TryParse(key.AsSpan(AsioKeyPrefix.Length), out Guid clsid))
+        {
+            return _driversByClsid.TryGetValue(clsid, out AsioDriverInfo? driver) ? driver.DisplayName : "ASIO driver";
+        }
+
+        return "audio device";
+    }
 
     /// <summary>
     /// Human label for a remembered pair index, used while rebuilding the audio dropdown. Derived
     /// from the cached probe when there is one, and from the index alone when there is not.
     /// </summary>
-    public string PairText(Guid clsid, int firstChannelIndex)
+    public string PairText(Guid clsid, int firstChannelIndex) => PairText(KeyFor(clsid), firstChannelIndex);
+
+    /// <summary>String-keyed form: same label, resolved from the cached probe for that key.</summary>
+    public string PairText(string key, int firstChannelIndex)
     {
-        if (_pairCache.TryGetValue(clsid, out AsioPairProbeResult? result))
+        if (_pairCache.TryGetValue(key, out AsioPairProbeResult? result))
         {
             foreach (AsioInputPairOption pair in BuildPairs(result.Channels))
             {
@@ -214,29 +244,43 @@ public sealed class AsioInputPairSelector
     /// </summary>
     public void SyncSelection(HostAudioCaptureOption? option)
     {
-        Guid clsid = option != null && option.IsAsio && option.AsioDriverClsid.HasValue
-            ? option.AsioDriverClsid.Value
-            : Guid.Empty;
-
-        if (clsid == Guid.Empty)
+        string? key = KeyFor(option);
+        if (key == null || option == null)
         {
             ClearState();
             return;
         }
 
-        // Visible immediately so the control exists while the probe is still running; the hint tells
-        // the operator what is happening (a driver can take a second to answer).
-        _isVisible = true;
-
-        if (_pairCache.TryGetValue(clsid, out AsioPairProbeResult? cached))
+        if (option.IsAsio)
         {
-            ApplyProbe(option!, clsid, cached, announce: false);
+            // Visible immediately so the control exists while the probe is still running; the hint tells
+            // the operator what is happening (a driver can take a second to answer).
+            _isVisible = true;
+
+            if (_pairCache.TryGetValue(key, out AsioPairProbeResult? cached))
+            {
+                ApplyProbe(option, key, cached, announce: false);
+                return;
+            }
+
+            _hint = "Probing driver for its input channels…";
+            Raise();
+            BeginProbe(key, option);
             return;
         }
 
-        _hint = "Probing driver for its input channels…";
+        // WASAPI endpoint: stay hidden until the probe proves the device exposes more than one pair.
+        _isVisible = false;
+
+        if (_pairCache.TryGetValue(key, out AsioPairProbeResult? cachedEndpoint))
+        {
+            ApplyProbe(option, key, cachedEndpoint, announce: false);
+            return;
+        }
+
+        _hint = "Probing device for its input channels…";
         Raise();
-        BeginProbe(clsid);
+        BeginProbe(key, option);
     }
 
     /// <summary>
@@ -245,55 +289,85 @@ public sealed class AsioInputPairSelector
     /// </summary>
     public void RetryIfUnusable(HostAudioCaptureOption? option)
     {
-        if (option is not { IsAsio: true } || option.AsioDriverClsid is not Guid clsid) return;
+        string? key = KeyFor(option);
+        if (key == null || option == null) return;
 
-        bool usable = _pairCache.TryGetValue(clsid, out AsioPairProbeResult? cached) && cached.Channels.Count > 0;
-        if (usable || _probeInFlight.Contains(clsid)) return;
+        bool usable = _pairCache.TryGetValue(key, out AsioPairProbeResult? cached) && cached.Channels.Count > 0;
+        if (usable || _probeInFlight.Contains(key)) return;
 
-        _pairCache.Remove(clsid);
-        _hint = "Re-probing driver for its input channels…";
+        _pairCache.Remove(key);
+        _hint = option.IsAsio
+            ? "Re-probing driver for its input channels…"
+            : "Re-probing device for its input channels…";
         Raise();
-        BeginProbe(clsid);
+        BeginProbe(key, option);
     }
 
-    private void BeginProbe(Guid clsid)
+    private void BeginProbe(string key, HostAudioCaptureOption option)
     {
-        if (_probeInFlight.Contains(clsid)) return;
+        if (_probeInFlight.Contains(key)) return;
 
-        if (!_driversByClsid.TryGetValue(clsid, out AsioDriverInfo? driver))
+        Func<AsioPairProbeResult> work;
+
+        if (key.StartsWith(AsioKeyPrefix, StringComparison.Ordinal))
         {
-            try
+            if (!Guid.TryParse(key.AsSpan(AsioKeyPrefix.Length), out Guid clsid))
             {
-                driver = _enumerateDrivers().FirstOrDefault(d => d.Clsid == clsid);
+                _hint = "Driver identity could not be resolved; using input pair 1/2.";
+                Raise();
+                return;
             }
-            catch (Exception ex)
+
+            if (!_driversByClsid.TryGetValue(clsid, out AsioDriverInfo? driver))
             {
-                AppLogger.LogInfo($"[ASIO] could not resolve driver {clsid:B} for probing: {ex.Message}");
-                driver = null;
+                try
+                {
+                    driver = _enumerateDrivers().FirstOrDefault(d => d.Clsid == clsid);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.LogInfo($"[ASIO] could not resolve driver {clsid:B} for probing: {ex.Message}");
+                    driver = null;
+                }
             }
+
+            if (driver == null)
+            {
+                _hint = "Driver is no longer registered on this machine; using input pair 1/2.";
+                Raise();
+                return;
+            }
+
+            AsioDriverInfo target = driver;
+            work = () => _probe(target);
+        }
+        else
+        {
+            Func<HostAudioCaptureOption, AsioPairProbeResult>? wasapiProbe = _wasapiProbe;
+            if (wasapiProbe == null)
+            {
+                _isVisible = false;
+                _hint = "Input-pair probing is unavailable for this device; the first pair is broadcast.";
+                Raise();
+                return;
+            }
+
+            work = () => wasapiProbe(option);
         }
 
-        if (driver == null)
-        {
-            _hint = "Driver is no longer registered on this machine; using input pair 1/2.";
-            Raise();
-            return;
-        }
-
-        _probeInFlight.Add(clsid);
-        AsioDriverInfo target = driver;
+        _probeInFlight.Add(key);
 
         try
         {
             _ = System.Threading.Tasks.Task.Run(() =>
             {
-                AsioPairProbeResult result = _probe(target);
-                _postToUi(() => CompleteProbe(clsid, result));
+                AsioPairProbeResult result = work();
+                _postToUi(() => CompleteProbe(key, result));
             });
         }
         catch (Exception ex)
         {
-            _probeInFlight.Remove(clsid);
+            _probeInFlight.Remove(key);
             AppLogger.LogInfo($"[ASIO] input probe could not be scheduled: {ex.Message}");
             _hint = "Input probe could not run; using input pair 1/2.";
             Raise();
@@ -301,22 +375,22 @@ public sealed class AsioInputPairSelector
     }
 
     /// <summary>Called on the UI thread when a probe lands; drops the result if the operator moved on.</summary>
-    private void CompleteProbe(Guid clsid, AsioPairProbeResult result)
+    private void CompleteProbe(string key, AsioPairProbeResult result)
     {
-        _probeInFlight.Remove(clsid);
-        _pairCache[clsid] = result;
+        _probeInFlight.Remove(key);
+        _pairCache[key] = result;
 
         HostAudioCaptureOption? option = _currentOption();
-        if (option == null || !option.IsAsio || option.AsioDriverClsid != clsid)
+        if (option == null || KeyFor(option) != key)
         {
             return; // The operator moved on to another device meanwhile; the cache serves them later.
         }
 
-        ApplyProbe(option, clsid, result, announce: true);
+        ApplyProbe(option, key, result, announce: true);
     }
 
     /// <summary>Populates the pair list from the probe result and degrades gracefully when it failed.</summary>
-    private void ApplyProbe(HostAudioCaptureOption option, Guid clsid, AsioPairProbeResult result, bool announce)
+    private void ApplyProbe(HostAudioCaptureOption option, string key, AsioPairProbeResult result, bool announce)
     {
         try
         {
@@ -340,23 +414,25 @@ public sealed class AsioInputPairSelector
                     _selected = null;
                     _isVisible = false;
                     _hint = $"Input pairs unavailable: {reason}. Using input pair 1/2.";
-                    Raise(announce ? $"ASIO input probe unavailable ({reason}); keeping input pair 1/2." : null);
+                    Raise(announce ? $"Input probe unavailable ({reason}); keeping input pair 1/2." : null);
                 }
 
                 return;
             }
 
-            AppLogger.LogInfo($"[ASIO] {DriverDisplayName(clsid)} exposes {result.Channels.Count} input channel(s).");
+            AppLogger.LogInfo($"[ASIO] {DriverDisplayName(key)} exposes {result.Channels.Count} input channel(s).");
 
             using (SuppressUserChoice())
             {
                 _options = pairs;
                 _selected =
-                    pairs.FirstOrDefault(p => p.FirstChannelIndex == option.AsioFirstInputChannelIndex)
+                    pairs.FirstOrDefault(p => p.FirstChannelIndex == option.FirstInputChannelIndex)
                     ?? pairs.FirstOrDefault();
-                _isVisible = true;
+                // ASIO: visible as soon as a probe answers (unchanged). WASAPI: only when the device
+                // actually exposes more than one pair - a 2-channel endpoint has nothing to choose.
+                _isVisible = option.IsAsio || pairs.Count > 1;
                 Raise(announce
-                    ? $"ASIO driver exposes {result.Channels.Count} input channel(s): {pairs.Count} pair(s) available."
+                    ? $"{DriverDisplayName(key)} exposes {result.Channels.Count} input channel(s): {pairs.Count} pair(s) available."
                     : null);
             }
         }
