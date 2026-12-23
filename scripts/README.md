@@ -27,7 +27,7 @@ Do **not** commit `ffmpeg.exe` or native DLLs into git. Actions downloads them o
 
 `.github/workflows/ci.yml` already defaults `CI_PREREQ_ARCHIVE_URL` to the public portable release when the repository secret is unset:
 
-`https://github.com/gnamse/OmtCaptureStudio/releases/download/v1.0.0.29/OmtCaptureStudio-v1.0.0.29-win-x64.zip`
+`https://github.com/gnamse/OmtCaptureStudio/releases/download/v1.0.0.31/OmtCaptureStudio-v1.0.0.31-win-x64.zip`
 
 That ZIP has the 6 native DLLs + `ffmpeg.exe` at its root; `ci-provision-artifacts.ps1` accepts that flat layout. Forks and same-repo PRs go green without a secret ritual. SHA-256 pins for that zip and for previously published portable zips live in `scripts/ci-artifact-checksums.txt` and are checked before extract. Provision fails if the download, the checksum, the extract, or the layout check fails.
 
