@@ -45,19 +45,35 @@
                          Modelled on the input-loss banner's visual language but with the INFO accent,
                          because an available update is not a fault. -->
                     <Border x:Name="UpdateBanner" VerticalAlignment="Center" Margin="0,0,12,0"
-                            Background="{DynamicResource StudioAccent}" CornerRadius="{DynamicResource RadiusSm}" Padding="8,3"
+                            Background="{DynamicResource StudioSurfaceElevated}"
+                            BorderBrush="{DynamicResource StudioBorderSubtle}" BorderThickness="1"
+                            CornerRadius="{DynamicResource RadiusSm}" Padding="8,2"
                             IsVisible="{CompiledBinding IsUpdateBannerVisible}">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{CompiledBinding UpdateBannerText}" Foreground="{DynamicResource StudioTextOnAccent}"
-                                       FontSize="11" FontWeight="Bold" VerticalAlignment="Center"
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Border Width="22" Height="22" Background="{DynamicResource StudioAccentPrimary}"
+                                    CornerRadius="{DynamicResource RadiusSm}" VerticalAlignment="Center">
+                                <Path Data="{DynamicResource IconDownload}" Stroke="{DynamicResource StudioTextOnAccent}"
+                                      StrokeThickness="1.8" Stretch="Uniform" Width="12" Height="12"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <!-- At the 421px Broadcast cap TxtStatus already carries the release message.
+                                 Hide the duplicate banner text so the chip leaves room for TxtVersion. -->
+                            <TextBlock x:Name="UpdateBannerText" Text="{CompiledBinding UpdateBannerText}"
+                                       Foreground="{DynamicResource StudioTextPrimary}"
+                                       FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       IsVisible="{CompiledBinding !IsBroadcastModeVisible}"
                                        AutomationProperties.LiveSetting="Polite"/>
-                            <Button x:Name="BtnInstallUpdate" Content="Install" FontSize="10" MinHeight="20" Padding="6,0" Margin="8,0,0,0"
-                                    VerticalAlignment="Center"
+                            <Button x:Name="BtnInstallUpdate" Content="Install" FontSize="10" FontWeight="SemiBold"
+                                    MinHeight="22" Padding="8,0" VerticalAlignment="Center"
+                                    Background="{DynamicResource StudioAccentPrimary}"
+                                    Foreground="{DynamicResource StudioTextOnAccent}" BorderThickness="0"
                                     AutomationProperties.Name="Install the available update"
                                     ToolTip.Tip="Download, verify and install the available update"
                                     Command="{CompiledBinding InstallUpdateCommand}"/>
-                            <Button x:Name="BtnViewRelease" Content="Release notes" FontSize="10" MinHeight="20" Padding="6,0" Margin="6,0,0,0"
-                                    VerticalAlignment="Center"
+                            <Button x:Name="BtnViewRelease" Content="Release notes" FontSize="10" FontWeight="SemiBold"
+                                    MinHeight="22" Padding="8,0" VerticalAlignment="Center"
+                                    Background="Transparent" Foreground="{DynamicResource StudioTextSecondary}"
+                                    BorderThickness="0"
                                     AutomationProperties.Name="Open the release page for the available update"
                                     ToolTip.Tip="Open the release page in your browser"
                                     Command="{CompiledBinding ViewUpdateReleaseCommand}"/>
